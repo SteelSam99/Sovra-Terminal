@@ -1218,3 +1218,19 @@ html, body {
   .wfe-cross-dst  { flex-basis: 5rem; }
   .wfe-panel-header { flex-direction: column; gap: 0.25rem; }
 }
+
+/* Lambda Speciation Lens (inside the Drift panel) */
+.lambda-lens-row { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid #1e1e3a; }
+.lambda-head { color: #a5b4fc; font-size: 0.7rem; letter-spacing: 2px; margin-bottom: 0.2rem; }
+.lambda-meta { color: #6a6a8a; font-size: 0.68rem; margin-bottom: 0.4rem; }
+.lambda-empty { color: #6a6a8a; font-size: 0.7rem; }
+.lambda-obs { background: #12121e; border: 1px solid #2a2a4a; border-radius: 4px; padding: 0.4rem 0.6rem; margin-bottom: 0.4rem; }
+.lambda-obs-head { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; margin-bottom: 0.25rem; }
+.lambda-role { color: #c8c8e8; font-weight: 600; font-size: 0.74rem; }
+.lambda-span { color: #8a8aaa; font-size: 0.7rem; }
+.lambda-overlap { color: #818cf8; font-size: 0.7rem; }
+.lambda-words { display: flex; flex-wrap: wrap; gap: 0.2rem; align-items: center; margin: 0.1rem 0; }
+.lambda-k { color: #6a6a8a; font-size: 0.67rem; min-width: 5.5rem; }
+.lambda-src { color: #60a5fa; font-size: 0.65rem; margin-left: 0.3rem; text-decoration: none; }
+.lambda-src:hover { text-decoration: underline; }
+.lambda-foot { color: #4a4a6a; font-size: 0.65rem; margin-top: 0.3rem; }

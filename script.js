@@ -3982,7 +3982,6 @@ function createDriftScanner({
       samples: Object.freeze(
         observations
           .filter(o => o.year && o.eraId)
-          .slice(0, 8)
           .map(o => Object.freeze({
             year: o.year,
             eraId: o.eraId,
@@ -4263,6 +4262,106 @@ window.Sovra = window.Sovra || {};
 window.Sovra.LambdaSpeciation = window.Sovra.LambdaSpeciation || Object.freeze({
   create: createLambdaSpeciationModule
 });
+
+/* ============================================================
+   Lambda Speciation Lens — WIRING (2026-12-11)
+   The lens (LAMBDA_SPECIATION, detectLambdaSpeciation) and the
+   Chimera role-path builder (buildDivergencePaths) were defined but
+   never called. This connects them to the Drift timeline.
+   - Gate: the real Drift checkbox (#driftCore). The lens's own
+     default gate looks for ids that do not exist on this page.
+   - Role paths are merged per era before the lens compares them,
+     so it compares era with era, not two results from one era.
+   - Descriptive only. No thresholds, no verdicts. NFIE: O_f = 0.
+   ============================================================ */
+function mergeRolePathsByEra(rolePaths) {
+  return (rolePaths || []).map(rp => {
+    const byEra = new Map();
+    for (const e of rp.entries || []) {
+      if (!byEra.has(e.eraId)) {
+        byEra.set(e.eraId, { eraId: e.eraId, eraLabel: e.eraLabel, domain: e.domain, anchors: [], sources: [] });
+      }
+      const m = byEra.get(e.eraId);
+      for (const a of e.anchors || []) if (!m.anchors.includes(a)) m.anchors.push(a);
+      if (e.source) m.sources.push(e.source);
+    }
+    return { role: rp.role, entries: Array.from(byEra.values()) };
+  });
+}
+
+function runLambdaLens(driftPayload) {
+  if (!driftPayload || driftPayload.ok !== true) return null;
+  if (!window.Sovra?.LambdaSpeciation?.create) return null;
+
+  const domain = driftPayload.domain || "UNSPECIFIED";
+  const rawPaths = buildDivergencePaths({
+    timeline: driftPayload.timeline || [],
+    samples: driftPayload.samples || [],
+    domain,
+    trifoldProtocol: window.TrifoldMirrorProtocol || null
+  });
+  const rolePaths = mergeRolePathsByEra(rawPaths);
+
+  const lens = window.Sovra.LambdaSpeciation.create({
+    getDriftEnabled: SOVRA_GATES.driftCore,
+    emitEventName: "drift:lambda"
+  });
+  const payload = lens.analyze({ rolePaths, query: driftPayload.query, domain });
+  window.Sovra._lastLambda = payload;
+  renderLambdaPanel(payload, rolePaths, (driftPayload.samples || []).length);
+  return payload;
+}
+
+function renderLambdaPanel(payload, rolePaths, datedCount) {
+  const panel = document.getElementById("drift-timeline-panel");
+  if (!panel) return;
+  let box = document.getElementById("lambda-lens-row");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "lambda-lens-row";
+    box.className = "lambda-lens-row";
+    panel.appendChild(box);
+  }
+  if (!payload || payload.ok !== true) { box.innerHTML = ""; return; }
+
+  const roleName = r => String(r || "").toLowerCase().replace(/_/g, " ");
+  const obs = payload.observations || [];
+  const rolesSeen = (rolePaths || []).map(rp =>
+    `${roleName(rp.role)} (${rp.entries.length} era${rp.entries.length === 1 ? "" : "s"})`);
+
+  const header = `
+    <div class="lambda-head">λ LAMBDA SPECIATION · same role, changing words</div>
+    <div class="lambda-meta">${datedCount} dated result${datedCount === 1 ? "" : "s"} · roles found: ${
+      rolesSeen.length ? escapeHtml(rolesSeen.join(", ")) : "none"}</div>`;
+
+  if (!obs.length) {
+    box.innerHTML = header + `<div class="lambda-empty">No role appeared in two or more dated eras in these results, so there is nothing to compare yet. This is not a finding about the subject.</div>`;
+    return;
+  }
+
+  const srcLinks = (role, eraId) => {
+    const rp = (rolePaths || []).find(p => p.role === role);
+    const e = rp && rp.entries.find(x => x.eraId === eraId);
+    return (e ? e.sources : []).slice(0, 3).map(s =>
+      `<a class="lambda-src" href="${escapeAttr(s.link)}" target="_blank" rel="noopener">${escapeHtml(s.year || "")} ${escapeHtml(s.host || "source")}</a>`
+    ).join("");
+  };
+  const words = arr => (arr || []).map(w => `<span class="drift-term">${escapeHtml(w)}</span>`).join("");
+
+  box.innerHTML = header + obs.map(o => `
+    <div class="lambda-obs">
+      <div class="lambda-obs-head">
+        <span class="lambda-role">${escapeHtml(roleName(o.role))}</span>
+        <span class="lambda-span">${escapeHtml(o.from.eraLabel)} → ${escapeHtml(o.to.eraLabel)}</span>
+        <span class="lambda-overlap">word overlap ${Math.round((o.surfaceOverlap || 0) * 100)}%</span>
+      </div>
+      <div class="lambda-words"><span class="lambda-k">${escapeHtml(o.from.eraLabel)}:</span> ${words(o.surfaceShift.fromAnchors)} ${srcLinks(o.role, o.from.eraId)}</div>
+      <div class="lambda-words"><span class="lambda-k">${escapeHtml(o.to.eraLabel)}:</span> ${words(o.surfaceShift.toAnchors)} ${srcLinks(o.role, o.to.eraId)}</div>
+    </div>`).join("") +
+    `<div class="lambda-foot">Descriptive only: no cause, intent or judgment asserted. Roles are found by fixed hint words; dates are read from result text. The reading is yours.</div>`;
+}
+
+window.Sovra.runLambdaLens = runLambdaLens;
 
 /* =========================
    6) Example wiring (commented)
@@ -7165,7 +7264,7 @@ function renderRawPanel() {
   if (run.gates.welsingFuller) modules.push("9×9 scan");
   modules.push("Text fetcher (PTF): ZSE · Trifold · CDLM · PCA" + (run.gates.driftCore ? " · SDS drift lens · drift" : ""));
   if (run.gates.contraCollapse) modules.push("Collapse / Contra scoring · VDU");
-  if (run.gates.driftCore) modules.push("Drift timeline");
+  if (run.gates.driftCore) modules.push("Drift timeline · Lambda speciation lens");
   if (run.gates.zeroSum) modules.push("Zero-Sum display (from fetched text)");
   if (run.gates.sovraSpeaks) modules.push("Sovra Speaks (rule table" + (window.__sovraSpeaksLast ? ", rule " + esc(window.__sovraSpeaksLast.rule) : "") + ")");
 
@@ -7385,6 +7484,7 @@ if (SOVRA_GATES.driftCore() && window.Sovra?.DriftScanner?.create) {
     });
 
     renderDriftTimeline(driftPayload);
+    try { runLambdaLens(driftPayload); } catch (_) { /* lens fail is silent */ }
   } catch (_) {
     // Silent fail — public runtime must not surface scanner errors
   }
