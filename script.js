@@ -6505,8 +6505,10 @@ function extractKeyPhrases(cellText) {
 /* ============================================================
    applyWFEQueryRewrite — V4 (Voice Rephrase, Sourced)
    Re-asks the question as Dr. Frances Cress Welsing (default) or
-   Neely Fuller, Jr. would phrase it. In-place substitution only:
-   the query stays ONE question. Nothing is appended.
+   Neely Fuller, Jr. would phrase it. Sourced terms are swapped in
+   place. When no swap puts the voice's own recorded phrase in the
+   query, V5 appends that phrase as plain words (see the V5 note
+   below, 26 NOV 2026). The query stays ONE question.
    Every swap carries its source (video # + timestamp) from
    "W-F Rephrase Vocabulary - Source Report (2026-11-26).md"
    (E:\F.I.D.A.R.C.H. 3.0). Terms with no sourced mapping pass
@@ -6602,8 +6604,8 @@ function applyWFEQueryRewrite(originalQuery) {
   // (v1, Feb 2026) ran mechanically. With the gate on, the query sent ALWAYS
   // differs from the mainstream query, so Google returns a different top set
   // (often from different sites) that is still relevant to the question.
-  // When no sourced term was swapped in, the voice's own recorded phrase is
-  // appended as plain words. Tested 26 Nov 2026 on 3 pass-through questions:
+  // When the voice's own recorded phrase is not in the query after the swaps,
+  // it is appended as plain words. Tested 26 Nov 2026 on 3 pass-through questions:
   // "|" join (v1 style) returned 0 results on 3 of 3; a quoted phrase returned
   // 0 on 1 of 3; plain words returned relevant results on 3 of 3.
   const anchorPhrase = voice === "fuller" ? "system of white supremacy" : "system of racism white supremacy";
