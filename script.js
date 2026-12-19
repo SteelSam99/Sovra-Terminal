@@ -1835,12 +1835,22 @@ console.log("[SOVRA_SDS v1.0] Symbolic Definition Scanner loaded. NFIE compliant
      - Outputs phase signal to PTF panel and SDS panel
      - No scan interference — observational classifier only
 
-   C-4 Stages mapped to Fuller's PWS Phases:
+   C-4 Stages mapped to PWS Phases:
      Phase 1 — Establishment    → COMMAND
      Phase 2 — Maintenance      → COERCE
      Phase 3 — Expansion        → CONTROL
      Phase 4 — Refinement       → COMPLIANCE_ENGINEERED
      Phase 5 — Consolidation    → COMPLIANCE_SELF_SUSTAINING
+
+   Attribution (corrected 19 DEC 2026, Samuel):
+     Phases 1–4 are Neely Fuller, Jr.'s four stages: establishment,
+     maintenance, expanded, refinement ("The 4 Stages of White
+     Supremacy", youtube.com/watch?v=iK0RKJXBXCY, 0:00–3:31). He says
+     the system can "revert back to the second stage or the third".
+     Phase 5 is NOT Fuller's. It is a SOVRA framework-originated
+     lexicon definition (see PHASE_5_CONSOLIDATION.definition).
+     The periods are Sovra trace eras. Fuller does not date the start:
+     "I say I don't know" (0:29–0:53).
 
    Terminology note:
      Fuller's framework uses "areas" not "domains"
@@ -1994,10 +2004,18 @@ const PCA_LEXICON_V2 = Object.freeze({
 
   PHASE_5_CONSOLIDATION: Object.freeze({
     c4_stage: "COMPLIANCE_SELF_SUSTAINING",
-    label: "Phase 5 — Consolidation",
+    label: "Phase 5 — Consolidation (Sovra framework definition)",
     period: "present",
     grammar_signature: "MAINTENANCE_DOMINANT",
+    origin: "SOVRA framework-originated lexicon definition (Samuel Paul Peacock, 19 DEC 2026). Not one of Fuller, Jr.'s four stages.",
+    definition: "People who classify themselves as white move into an area, reconfigure it to suit their wants and needs, then segregate the non-white population and lock them out of the area socially, economically and legally, and claim the area for themselves to the exclusion of others. Supported by the Doctrine of Discovery.",
     expected_terms: Object.freeze([
+      // Samuel's recognisable labels for consolidation (19 DEC 2026).
+      // "renovation" only at scale (one or more city blocks), so the bare
+      // word is not used: it would match any home repair.
+      "gentrification", "segregation", "racial policies", "racial policy",
+      "eminent domain", "doctrine of discovery",
+      "large-scale renovation", "neighborhood renovation", "block renovation",
       // Self-sustaining compliance markers
       "naturalized hierarchy", "invisible structure",
       "ambient control", "structural persistence",
@@ -2210,7 +2228,7 @@ function renderC4PhaseRow(ptfSummaryEl, c4Result) {
     profileBlock.className = "ptf-c4-profile";
     profileBlock.innerHTML = `
       <div class="ptf-c4-profile-header">
-        ⟦ C-4 ⟧ FULLER PWS · FIVE-AREA ATTENUATION PROFILE
+        ⟦ C-4 ⟧ PWS · FIVE-PHASE ATTENUATION PROFILE
       </div>
       ${Object.values(c4Result.profile).map(p => `
         <div class="ptf-c4-profile-row ${p.c4_stage === phase.c4_stage ? 'ptf-c4-active' : ''}">
@@ -2224,6 +2242,10 @@ function renderC4PhaseRow(ptfSummaryEl, c4Result) {
           <span class="ptf-c4-period">${escapeHtml(p.period)}</span>
         </div>
       `).join("")}
+      <div class="ptf-c4-note">
+        Phases 1–4: Neely Fuller, Jr.'s four stages. Phase 5: Sovra framework definition, not Fuller's.
+        Periods are Sovra trace eras.
+      </div>
       <div class="ptf-c4-note">
         Fuller's Nine Areas of People Activity:
         Economics · Education · Entertainment · Labor ·
