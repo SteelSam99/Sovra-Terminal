@@ -6553,6 +6553,24 @@ const WFE_LEXICON_V4 = Object.freeze([
   { id: "spouse", pattern: /\b(spouse|husband|wife)\b/gi,
     welsing: null, fuller: "care mate",
     src: { fuller: "v7 9:31, 11:05" } },
+  // v16 (19 DEC 2026, Samuel's picks): Fuller defines slavery by what it does,
+  // "people are forced to do things that you shouldn't be forced to do... Slavery
+  // never ended... Just different forms", and equates slave with prisoner.
+  // Not already preceded by "system of" (no double swap).
+  { id: "slavery", pattern: /(?<!system of )\bslavery\b/gi,
+    welsing: null, fuller: "a system of slavery",
+    src: { fuller: "v16 6:38-7:01" } },
+  // "convict(s)" is left out on purpose: it is also a verb, and "convict leasing"
+  // is a period term that S.M.D.E. traces need left as typed.
+  { id: "inmates", pattern: /\b(inmates|incarcerated (people|persons|individuals))\b/gi,
+    welsing: null, fuller: "prisoners",
+    src: { fuller: "v16 7:10-7:19; v1 1:08; v7 12:33" } },
+  { id: "an-inmate", pattern: /\ban inmate\b/gi,
+    welsing: null, fuller: "a prisoner",
+    src: { fuller: "v16 7:10-7:19; v1 1:08; v7 12:33" } },
+  { id: "inmate", pattern: /\binmate\b/gi,
+    welsing: null, fuller: "prisoner",
+    src: { fuller: "v16 7:10-7:19; v1 1:08; v7 12:33" } },
 ]);
 
 // No sourced mapping yet: passed through unchanged and flagged.
