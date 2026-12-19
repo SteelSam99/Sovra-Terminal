@@ -1937,16 +1937,9 @@ const PCA_LEXICON_V2 = Object.freeze({
       // Economic coercion
       "economic dependency", "wage suppression",
       "resource denial", "credit denial", "land denial",
-      "wealth prevention", "asset stripping"
-    ])
-  }),
-
-  PHASE_3_EXPANSION: Object.freeze({
-    c4_stage: "CONTROL",
-    label: "Phase 3 — Expansion",
-    period: "1865 – 1960",
-    grammar_signature: "CARTESIAN_DOMINANT",
-    expected_terms: Object.freeze([
+      "wealth prevention", "asset stripping",
+      // Moved from Phase 3 (19 DEC 2026): Fuller puts improvements under
+      // maintenance, "the improvement part, the maintenance part" (v16 1:48-2:26).
       // Institutional embedding across nine areas
       "institutional racism", "systemic racism", "structural racism",
       "policy outcomes", "disparate impact", "disproportionate",
@@ -1959,11 +1952,44 @@ const PCA_LEXICON_V2 = Object.freeze({
       "separate but equal", "plessy v ferguson", "jim crow",
       "redlining", "restrictive covenant", "racial zoning",
       "discriminatory enforcement", "two-tiered justice",
-      // Nine areas expansion markers (Fuller terminology)
+      // Nine areas improvement markers (Fuller terminology for the areas)
       "educational segregation", "economic exclusion",
       "labor discrimination", "political disenfranchisement",
       "housing discrimination", "entertainment exclusion",
-      "religious segregation", "sexual control", "military segregation",
+      "religious segregation", "sexual control", "military segregation"
+    ])
+  }),
+
+  PHASE_3_EXPANSION: Object.freeze({
+    c4_stage: "CONTROL",
+    label: "Phase 3 — Expansion",
+    period: "recurs (Fuller: no fixed era; stages can revert)",
+    grammar_signature: "CARTESIAN_DOMINANT",
+    // Rebuilt 19 DEC 2026 (Samuel) to match Fuller, Jr.'s definition:
+    // "the expanded part is you take in more people... most of these
+    // people are people of color. So you're taking these people into your
+    // prison system. More prisoners are coming in... you are expanding your
+    // prison system all the time." (v16 2:26-3:00, youtube.com/watch?v=iK0RKJXBXCY)
+    // The improvements that used to sit here (Jim Crow, scientific racism,
+    // institutional embedding) moved to Phase 2: Fuller calls improvements
+    // "the improvement part, the maintenance part" (v16 1:48-2:26).
+    expected_terms: Object.freeze([
+      // Fuller's own words (v16 2:26-3:00)
+      "take in more people", "taking in more people", "prison system",
+      "more prisoners", "expanding prison", "prison expansion",
+      // Taking more people into prison (Claude's derivations, same idea)
+      "mass incarceration", "incarceration rate", "prison population",
+      "prison growth", "prison construction", "prison building",
+      "private prison", "for-profit prison", "prison industrial complex",
+      "mandatory minimum", "three strikes", "truth in sentencing",
+      "war on drugs", "school-to-prison pipeline", "pretrial detention",
+      "cash bail", "mass supervision", "probation", "parole",
+      "immigration detention", "detention center",
+      // Taking more people under the system (Claude's derivations):
+      // more non-white people brought under its rule
+      "colonial expansion", "imperial expansion", "annexation",
+      "protectorate", "scramble for africa", "colonized population",
+      "subject population",
       // Control grammar markers
       "administrative control", "bureaucratic exclusion",
       "procedural barrier", "systemic barrier", "structural barrier",
