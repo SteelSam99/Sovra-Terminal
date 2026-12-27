@@ -1579,7 +1579,7 @@ function runZSEStandalone(inputText) {
    SOVRA_SDS.sys — Symbolic Definition Scanner (CORE)
    Module ID: SOVRA_SDS
    Version: 1.0
-   Author: Samuel Paul Peacock + Claude | SOVRA©-FCL-MHCE-v2.5
+   Author: Samuel Paul Peacock + Claude | SOVRA™-FCL-MHCE-v2.5
 
    Purpose:
      Scan text for grammar signatures across three symbolic systems:
@@ -2497,7 +2497,7 @@ console.log(
    Module ID: SDS_DriftGate_Lens
    Version: 1.0
    Author: Samuel Paul Peacock + Max Headroom + Claude
-   Framework: SOVRA©-FCL-MHCE-v2.5 | DS4-KES-109
+   Framework: SOVRA™-FCL-MHCE-v2.5 | DS4-KES-109
    Copyright: Samuel Paul Peacock, March 2026
 
    Purpose:
@@ -2795,7 +2795,7 @@ function _renderVerbiageDriftPanel(sds, meta) {
 
     <div class="sds-lens-footer">
       <span class="sds-footer-id">SCAN · ${escapeHtml(meta.scanId)}</span>
-      <span class="sds-footer-nfie">NFIE© · O_f = 0 · Witness only</span>
+      <span class="sds-footer-nfie">NFIE™ · O_f = 0 · Witness only</span>
     </div>
   `;
 
@@ -3139,7 +3139,7 @@ window.Sovra.SDSDriftAdapter = Object.freeze({
     version:         "1.0",
     authors:         "Samuel Paul Peacock + Max Headroom + Claude",
     copyright:       "Samuel Paul Peacock, March 2026",
-    framework:       "SOVRA©-FCL-MHCE-v2.5",
+    framework:       "SOVRA™-FCL-MHCE-v2.5",
     constraint:      "Verbiage drift lens only. No verdicts. No force.",
     nfie:            "O_f = 0. Witness only.",
     admissionSignal: "USER_QUERY_SUBMISSION — the query IS the corridor admission event",
