@@ -1234,8 +1234,31 @@ welsingFuller: () =>
     !!document.getElementById("rawData")?.checked,
 
   sovraSpeaks: () =>
-    !!document.getElementById("toggleSovraSpeaks")?.checked
+    !!document.getElementById("sovraSpeaks")?.checked
 });
+
+/* Diagnostic bar layout (2026-12-27). Set once at the start of every search,
+   so nothing from an earlier search stays on screen.
+   Collapse / Contra on: the whole bar. Sovra Speaks alone: only the voice
+   column. Neither: hidden. Display only; no score is changed here. */
+function layoutDiagnosticBar({ blocked = false } = {}) {
+  const panel = document.getElementById("diagnostic-panel");
+  if (!panel) return;
+  const contra = SOVRA_GATES.contraCollapse();
+  const speaks = SOVRA_GATES.sovraSpeaks();
+  panel.classList.toggle("hidden", blocked || !(contra || speaks));
+  panel.classList.toggle("voice-only", speaks && !contra);
+  ["score-collapse", "score-contradiction", "score-zero-sum"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = "–";
+  });
+  document.getElementById("center-panel")?.classList.add("hidden");
+  const card = document.getElementById("voice-card");
+  if (card) {
+    card.textContent = "Sovra Voice will appear here…";
+    card.removeAttribute("title");
+  }
+}
 
 const CONTEXT_FRAME_VISIBILITY = {
   ZSE: true,
@@ -7205,6 +7228,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (preflight.blocked) {
       pcsRenderBlock();
+      layoutDiagnosticBar({ blocked: true });
       return; // Hard stop — original searchSovra does not fire
     }
 
@@ -7408,6 +7432,7 @@ window.searchSovra = async function () {
 
     if (!results) return;
     if (!query) {
+      layoutDiagnosticBar({ blocked: true });
       results.innerText = "Sovra requires a query to proceed.";
       return;
     }
@@ -7425,6 +7450,7 @@ window.searchSovra = async function () {
       responseMs: null, firstPaintMs: null
     };
     const __run = window.__sovraRun;
+    layoutDiagnosticBar();
     let wfeMeta = null;
     if (SOVRA_GATES.welsingFuller()) {
       const rewritten = applyWFEQueryRewrite(query);
@@ -7672,8 +7698,8 @@ const diagnostics = {
     zse: SOVRA_GATES.zeroSum(),
     contra: SOVRA_GATES.contraCollapse(),
     drift: SOVRA_GATES.driftCore(),
-    welsing: SOVRA_GATES.welsingFuller(),
-    voice: SOVRA_GATES.sovraSpeaks()
+    welsing: SOVRA_GATES.welsingFuller()
+    // Sovra Speaks is not listed: it reads the scores, so it must not raise them.
   }
 };
 
@@ -7723,10 +7749,14 @@ emitCDLMScores(scores);
   }));
 })();
 
-     // Single field observation — NFIE compliant, no per-card force
-if (SOVRA_GATES.sovraSpeaks()) {
-  applySovraVoice(narrativeText);
-}
+// Sovra Speaks picks its line from the scores Collapse / Contra shows when it
+// is on, whether or not that gate is on. Same search, same line. Only the
+// voice reads this copy; the displayed scores are not touched.
+const voiceDiagnostics = {
+  ...diagnostics,
+  enginesFired: { ...diagnostics.enginesFired, contra: true }
+};
+__run.voiceScores = synthesizeCDLMScores(voiceDiagnostics);
      // Dispatch field density to diagnostic bar center column
 (function emitFieldDensity() {
   const zseData = runZSEStandalone(narrativeText);
@@ -8165,6 +8195,19 @@ Sovra.drift.logVector([list.length, Number(list[0]?.confidence || 0)], {
     // Direction: additive only. PTF depth reinforces snippet breadth.
     // NFIE: no score can be forced down — only reinforced upward.
     // --------------------------------------------------------
+    // Same reinforcement for the voice's own copy of the scores (see voiceScores).
+    const voicePtf = synthesizeCDLMScores({
+      zse: ptfZSE,
+      trifold: ptfTrifold,
+      enginesFired: voiceDiagnostics.enginesFired,
+      querySignal: ptfZSE?.tokenCount || 0
+    });
+    __run.voiceScores = {
+      collapse:      Math.min(10, __run.voiceScores.collapse      + Math.round(voicePtf.collapse      * 0.4)),
+      contradiction: Math.min(10, __run.voiceScores.contradiction + Math.round(voicePtf.contradiction * 0.4)),
+      zeroSum:       Math.min(3,  __run.voiceScores.zeroSum       + Math.round(voicePtf.zeroSum       * 0.4))
+    };
+
     if (SOVRA_GATES.contraCollapse() && ptfRecord.ok) {
       const reinforced = {
         collapse:     Math.min(10, scores.collapse     + Math.round(ptfScores.collapse     * 0.4)),
@@ -8232,6 +8275,7 @@ SovraSyncTrigger.send({
 });
 
 } catch (error) {
+  if (window.__sovraRun) window.__sovraRun.failed = true;
   if (results) {
     results.innerText = "Search error.";
   }
@@ -8304,17 +8348,16 @@ document.addEventListener("DOMContentLoaded", () => {
    Microsoft Copilot, chosen by Sam Peacock; credited once in the
    User Manual, never on screen per line. Only the name Sovra appears
    in the voice box.
-   Reads #sovraSpeaks directly. The older voice paths (applySovraVoice,
-   Sovra.Speaks) stay dormant: SOVRA_GATES.sovraSpeaks still reads
-   #toggleSovraSpeaks, which does not exist.
-   Shown in the left column of the diagnostic bar (Collapse / Contra on).
+   The older voice paths (applySovraVoice, Sovra.Speaks) stay dormant:
+   nothing calls them.
+   2026-12-27: works on its own. Shown in the left column of the diagnostic
+   bar, which opens for Sovra Speaks alone (voice column only) or with
+   Collapse / Contra. The scores come from run.voiceScores, so the line does
+   not depend on whether Collapse / Contra is on.
    ============================================================ */
 (function installSovraSpeaksRules() {
   if (window.__sovraSpeaksRules) return;
   window.__sovraSpeaksRules = true;
-
-  let lastScores = null;
-  window.addEventListener("sovra:center-panel", (e) => { lastScores = (e.detail && e.detail.scores) || null; });
 
   const RULES = [
     { id: "S0", reg: 1, when: (x) => x.timedOut,
@@ -8343,6 +8386,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function readSignals() {
     const run = window.__sovraRun || {};
+    const voiceScores = run.voiceScores || null;
     const g = (run.server && run.server.google) || {};
     const right = document.querySelector(".results-right");
     const text = right ? right.innerText : "";
@@ -8356,8 +8400,8 @@ document.addEventListener("DOMContentLoaded", () => {
       flagged: (run.wfe && run.wfe.flagged) || [],
       zseFound: /Zero-Sum Narrative Detected/i.test(text),
       ptfNone: !!(run.ptf && run.ptf.none),
-      collapse: lastScores && lastScores.collapse != null ? lastScores.collapse : null,
-      contradiction: lastScores && lastScores.contradiction != null ? lastScores.contradiction : null,
+      collapse: voiceScores ? voiceScores.collapse : null,
+      contradiction: voiceScores ? voiceScores.contradiction : null,
       cached: !isNaN(created) && !isNaN(started) && created < started - 60000
     };
   }
@@ -8367,6 +8411,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const card = document.getElementById("voice-card");
     if (!card) return;
     if (!on) return;
+    window.__sovraSpeaksLast = null;
+    // A search that failed measured nothing, so no rule applies.
+    if (window.__sovraRun?.failed) {
+      card.textContent = "No line: the search did not finish.";
+      return;
+    }
     const x = readSignals();
     const rule = RULES.find((r) => { try { return r.when(x); } catch (_) { return false; } });
     const reg = { 1: "STATUS", 2: "STANZA", 4: "REFRAME" }[rule.reg];
@@ -8385,6 +8435,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const style = document.createElement("style");
   style.textContent =
+    ".diagnostic-bar.voice-only .diag-center,.diagnostic-bar.voice-only .diag-right{display:none;}" +
+    ".diagnostic-bar.voice-only .diag-left{max-width:none;flex:3;}" +
     "#voice-card .sovra-voice-head{color:#6a6a8a;font-size:0.75rem;letter-spacing:2px;display:block;}" +
     "#voice-card .sovra-voice-line{color:#d8d8e8;font-size:0.95rem;line-height:1.35;display:block;margin-top:4px;}";
   document.head.appendChild(style);
@@ -8392,21 +8444,24 @@ document.addEventListener("DOMContentLoaded", () => {
   const orig = window.searchSovra;
   if (typeof orig !== "function") return;
   window.searchSovra = async function (...args) {
+    const before = window.__sovraRun;
     const out = await orig.apply(this, args);
     if (!document.getElementById("sovraSpeaks")?.checked) return out;
+    const mine = window.__sovraRun;
+    if (!mine || mine === before) return out; // no search ran: nothing to speak about
     // Wait for the text fetch and second lane to settle (at most 10 s).
     const t0 = Date.now();
     await new Promise((resolve) => {
       const tick = () => {
         const run = window.__sovraRun;
         const pending = run ? run.calls.some((c) => c.ms === null) : false;
-        const settled = run && !pending && (run.ptf || run.resultCount === 0 || run.timedOut);
+        const settled = run && !pending && (run.failed || run.ptf || run.resultCount === 0 || run.timedOut);
         if (settled || Date.now() - t0 > 10000) return resolve();
         setTimeout(tick, 300);
       };
       setTimeout(tick, 300);
     });
-    speak();
+    if (window.__sovraRun === mine) speak();
     return out;
   };
 })();
