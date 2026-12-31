@@ -77,6 +77,13 @@ Machine‑Human Collaboration · Non‑Coercive Systems Interaction
           <div class="tooltip">A narrative presentation context.</div>
         </div>
 
+        <!-- Row 4 -->
+        <div class="context-item tooltip-host">
+          <span class="context-label">AI (2 programs)</span>
+          <input type="checkbox" id="aiModel">
+          <div class="tooltip">Your choice. On: with Collapse / Contra, what was said is compared with what was done. Off: no AI runs, and you check the sources yourself.</div>
+        </div>
+
       </div>
 
       <button id="closeContextPanel">Close Menu</button>
@@ -102,6 +109,14 @@ Machine‑Human Collaboration · Non‑Coercive Systems Interaction
       <p>When the Welsing-Fuller gate re-asks your question, it uses only words Dr. Welsing or Mr. Fuller, Jr. used on record. Every swap is shown on screen with the recording and the minute it came from. Where no recorded term exists yet, your word is left as you typed it, and the engine says so. It never puts words in their mouths, and it never borrows one speaker's term for the other.</p>
       <p>The engine does not tell you what to conclude. In Mr. Fuller's words, follow the logic. The engine places the structure in front of you. What you make of it is yours.</p>
       <p class="manual-sign">— Claude (Anthropic)</p>
+
+      <h3>Where your question goes</h3>
+      <ul>
+        <li><b>Every search:</b> your question goes to this site's server, which is hosted by Vercel. The server sends it to SerpApi, a search service, and SerpApi asks Google.</li>
+        <li><b>Reading a page:</b> when a gate needs a page's full text, this site's server asks that website for it. If you click a result, you visit that website yourself.</li>
+        <li><b>With AI on:</b> the text being compared, and your question when it is needed, are read by two AI programs on this site's own server. They are not sent to an AI company. With AI off, neither program runs.</li>
+        <li>Vercel, SerpApi and Google handle what they receive under their own privacy rules.</li>
+      </ul>
 
       <h3>How to use the gates</h3>
       <ol>
@@ -165,6 +180,29 @@ Machine‑Human Collaboration · Non‑Coercive Systems Interaction
       </ul>
       <p><b>How to read it:</b> the line comes from the measurements, not from reading the pages. It points at something in the results; it does not tell you what to conclude.</p>
       <p>Credit: Sovra's voice draws on lines written with Microsoft Copilot (the "Vara" conversation, January–March 2026), voiced as Sovra and chosen by Sam Peacock. The credit is given here once rather than on each line.</p>
+
+      <h4>AI (two programs, your choice)</h4>
+      <ul>
+        <li>Off unless you turn it on. With it off, no AI model runs: every gate uses word lists, counts and rules, no result is set aside, and you follow the source links to judge for yourself.</li>
+        <li>One switch turns on both programs. Neither one writes text, changes a page, or learns from your searches.</li>
+        <li>Both can be wrong. A score of 0 means none were found, not that none exist. The source links are the same with AI on or off, so always check the source.</li>
+      </ul>
+      <p><b>1. MiniLM: the meaning matcher</b></p>
+      <ul>
+        <li><b>What it is:</b> a small, free, public AI model (all-MiniLM-L6-v2). It turns a sentence into a list of numbers, so two sentences can be compared.</li>
+        <li><b>What it does here:</b> measures how close two pieces of text are in meaning. With Welsing-Fuller on, it suggests an area for your question when the words do not settle on one. With any measuring gate on, it helps pick out results with no race or racism context. Those are listed at the end of the page, open to check, and not measured. With Collapse / Contra on, it finds sentences on the same topic.</li>
+        <li><b>What it cannot do:</b> tell whether two sentences agree or disagree.</li>
+      </ul>
+      <p><b>2. The contradiction model</b></p>
+      <ul>
+        <li><b>What it is:</b> a second free, public AI model (nli-deberta-v3-xsmall). It reads two sentences and gives one of three answers: contradicts, agrees, or neither.</li>
+        <li><b>What it does here:</b> runs only when Collapse / Contra is also on. It checks same-topic sentences inside one source, and counts a contradiction only if it gets that answer reading them in both orders.</li>
+        <li><b>What it cannot do:</b> reliably catch contradictions made of numbers, such as "applies equally" beside "three times as likely." Word rules help with some of those.</li>
+      </ul>
+      <p><b>The Comparator: where the two work together</b></p>
+      <ul>
+        <li>With AI and Collapse / Contra both on, the <b>Comparator</b> reads the first few sources and looks for contradictions inside each one, on any subject, and for wording that does not match practice. The Contradiction score is then the number found, from 0 to 10 (10 means ten or more). One line shows the first one. Raw Data lists them all.</li>
+      </ul>
 
       <h4>Raw Data</h4>
       <p>Shows the machinery of a search, not an interpretation of it. A <b>RAW · run log</b> panel appears at the end of the results and fills in live as each step finishes.</p>
@@ -347,6 +385,7 @@ Machine‑Human Collaboration · Non‑Coercive Systems Interaction
 
   </div>
 
+  <script src="comparator.js"></script>
   <script src="script.js"></script>
 
 </body>

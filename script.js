@@ -1194,7 +1194,8 @@ document.addEventListener("DOMContentLoaded", () => {
         zeroSum: document.getElementById("zeroSum")?.checked ?? false,
         welsing: document.getElementById("welsingFuller")?.checked ?? false,
         drift: document.getElementById("driftCore")?.checked ?? false,
-        sovraSpeaks: document.getElementById("sovraSpeaks")?.checked ?? false
+        sovraSpeaks: document.getElementById("sovraSpeaks")?.checked ?? false,
+        aiModel: document.getElementById("aiModel")?.checked ?? false
       };
 
       // Inject into CollapseContext.gates
@@ -1234,7 +1235,10 @@ welsingFuller: () =>
     !!document.getElementById("rawData")?.checked,
 
   sovraSpeaks: () =>
-    !!document.getElementById("sovraSpeaks")?.checked
+    !!document.getElementById("sovraSpeaks")?.checked,
+
+  aiModel: () =>
+    !!document.getElementById("aiModel")?.checked
 });
 
 /* Diagnostic bar layout (2026-12-27). Set once at the start of every search,
@@ -3908,7 +3912,8 @@ function createDefaultSourceAdapter({ endpointBase = "/api/search" } = {}) {
         }
         const data = await res.json();
         const list = Array.isArray(data?.organic_results) ? data.organic_results : [];
-        return { data, results: list };
+        const marks = await markContext(list);
+        return { data, results: list.filter((_, i) => marks[i].keep) };
       } finally {
         clearTimeout(t);
       }
@@ -4611,7 +4616,7 @@ document.addEventListener("DOMContentLoaded", () => {
 /* ============================================================
    CDLM SCORE SYNTHESIS (NUMERIC ONLY)
    ============================================================ */
-function synthesizeCDLMScores({ zse, trifold, enginesFired, querySignal }) {
+function synthesizeCDLMScores({ zse, trifold, enginesFired, querySignal, comparator }) {
   // Zero‑Sum: 0–3
   const zsMatches = zse?.matches?.length || 0;
   const zeroSum =
@@ -4623,7 +4628,8 @@ function synthesizeCDLMScores({ zse, trifold, enginesFired, querySignal }) {
   const tfCount = [trifold?.rigidity, trifold?.constraint, trifold?.inspiration]
     .filter(Boolean).length;
 
-  const contradiction =
+  // With the Comparator's answer in hand, pairs that hold set this score, not single words.
+  const contradiction = comparator ? cmpContradiction(comparator) :
     tfCount === 3 ? 10 :
     tfCount === 2 ? 7 :
     tfCount === 1 ? 4 : 0;
@@ -4647,6 +4653,7 @@ const collapse = Math.min(
   10,
   engineCount +
     Math.round(contradiction / 3) +
+    (comparator ? comparator.collapseCount : 0) +   // one for each stated justification that failed a test (DRAFT)
     zeroSum +
     queryVariance +
     zseMass
@@ -5130,18 +5137,19 @@ function crossDomainActivation(primaryArea, queryText) {
 /* Replace the existing Sovra.Topology9x9.bind call in
    runCDLMAnalysis() with this gated version.                   */
  
-function bindTo9x9V2({ text = "", zse = null, cdlm = null, trifold = null, gates = {} } = {}) {
+function bindTo9x9V2({ question = "", placedQuestion = null, text = "", zse = null, cdlm = null, trifold = null, gates = {} } = {}) {
  
   // Gate check — only runs if Welsing-Fuller is active
   if (!SOVRA_GATES.welsingFuller()) {
     return null; // silent — NFIE compliant, no force
   }
  
-  const ranked   = rankDomainsV2(text);
+  // TEST COPY 27 DEC 2026: a question is placed by its own reader. Without one, V2 reads `text` as before.
+  const placed   = placedQuestion || (question ? placeQuestion9x9(question) : null);
+  const ranked   = placed ? placed.ranked : rankDomainsV2(text);
   const top      = ranked[0] || { domain: "UNSPECIFIED", score: 0 };
-  const crossAct = top.domain !== "UNSPECIFIED"
-    ? crossDomainActivation(top.domain, text)
-    : [];
+  const crossAct = top.domain === "UNSPECIFIED" ? []
+    : placed ? branchQuestion9x9(top.domain, question) : crossDomainActivation(top.domain, text);
  
   const payload = Object.freeze({
     ok:      true,
@@ -5150,7 +5158,9 @@ function bindTo9x9V2({ text = "", zse = null, cdlm = null, trifold = null, gates
     gates:   Object.freeze({ ...gates }),
  
     placement: Object.freeze({
-      primaryDomain:  top.domain,
+      primaryDomain:  placed ? (placed.areas.join(" / ") || "No area matched") : top.domain,
+      readFrom:       placed ? "question" : "results",
+      foundBy:        placed ? (placed.foundBy || "words") : "results",
       primaryScore:   top.score,
       rankedDomains:  ranked.slice(0, 5),
       columnsHit:     top.colHits || {},
@@ -5195,7 +5205,7 @@ function renderWFE9x9Panel(payload) {
   const prior = document.getElementById("wfe-9x9-panel");
   if (prior) prior.remove();
  
-  const { primaryDomain, primaryScore, rankedDomains, columnsHit } = payload.placement;
+  const { primaryDomain, primaryScore, rankedDomains, columnsHit, foundBy } = payload.placement;
   const { activated } = payload.crossDomain;
  
   // Column hit rows
@@ -5231,21 +5241,27 @@ function renderWFE9x9Panel(payload) {
   panel.innerHTML = `
     <div class="wfe-panel-header">
       <span class="wfe-panel-label">⟦W-F⟧ 9×9 TOPOLOGY — WELSING-FULLER ANALYSIS</span>
-      <span class="wfe-panel-domain">${primaryDomain} · score: ${primaryScore}</span>
+      <span class="wfe-panel-domain">${primaryDomain} · score: ${primaryScore} · found by ${foundBy}</span>
     </div>
-    <div class="wfe-panel-body">
-      <div class="wfe-section">
-        <div class="wfe-section-label">DOMAIN RANKING</div>
-        ${rankRows}
+    <div class="wfe-panel-body wfe-panel-split">
+      <div class="wfe-side wfe-side-rows">
+        <div class="wfe-side-title">Rows · Areas</div>
+        <div class="wfe-section">
+          <div class="wfe-section-label">DOMAIN RANKING</div>
+          ${rankRows}
+        </div>
+        ${crossRows ? `<div class="wfe-section">
+          <div class="wfe-section-label">CROSS-DOMAIN ACTIVATION (Object B)</div>
+          ${crossRows}
+        </div>` : ""}
       </div>
-      ${colRows ? `<div class="wfe-section">
-        <div class="wfe-section-label">COLUMNS ACTIVATED</div>
-        ${colRows}
-      </div>` : ""}
-      ${crossRows ? `<div class="wfe-section">
-        <div class="wfe-section-label">CROSS-DOMAIN ACTIVATION (Object B)</div>
-        ${crossRows}
-      </div>` : ""}
+      <div class="wfe-side wfe-side-cols">
+        <div class="wfe-side-title">Columns · Methods</div>
+        <div class="wfe-section">
+          <div class="wfe-section-label">ACTIVATED IN ${primaryDomain}</div>
+          ${colRows || `<div class="wfe-col-row"><span class="wfe-col-terms">None</span></div>`}
+        </div>
+      </div>
     </div>
     <div class="wfe-panel-footer">
       SOVRA-FCL-MHCE-v2.5 · 9×9 Framework: Dr. Neely Fuller, Jr. · NFIE Compliant · O_f = 0
@@ -6534,6 +6550,243 @@ const WFE_SUBJECT_BRIDGE = Object.freeze({
   representation:    ["Politics","Entertainment","Education"],
 });
 
+/* ============================================================
+   9×9 QUESTION READER — TEST COPY, 27 DEC 2026 (not live)
+   Places the user's QUESTION on the grid. The V2 functions above are
+   unchanged and still read the search results for the grid memory.
+     1. reads the question as typed
+     2. whole words only ("AP" no longer matches inside "shaped")
+     3. word stems (learn / learning / learned count as one)
+     4. related words per cell (DRAFT, not ruled on by Samuel), plus
+        his WFE_SUBJECT_BRIDGE, which nothing was calling
+   No match is reported as no match. No AI: fixed lists and counts.
+   ============================================================ */
+const Q9_FILLER = new Set(("a an the and or but if of in on at to for from by with as is are was were be been being am it its " +
+  "that this these those they them their he him his she her we us you i me my our your do does did done has have had having " +
+  "who whom whose what which why how when where there here not no nor more most much many than then so all any some just only " +
+  "very about into over out up down after before again same one ones another other others each every via also too can could will " +
+  "would should may might must get gets got getting end ends ever even still").split(" "));
+const Q9_IRREGULAR = Object.freeze({ taught:"teach", children:"child", kids:"kid", men:"man", women:"woman", paid:"pay", sold:"sell",
+  chose:"choose", chosen:"choose", fought:"fight", wrote:"write", written:"write", told:"tell", said:"say", made:"make", kept:"keep",
+  lent:"lend", won:"win", bought:"buy", heroes:"hero", wives:"wife", families:"family" });
+
+function stemQ9(w) {
+  w = w.replace(/['’]s?$/, "");
+  if (Q9_IRREGULAR[w]) w = Q9_IRREGULAR[w];
+  const vowel = (s) => s.length >= 3 && /[aeiouy]/.test(s);
+  const undouble = (s) => s.replace(/([bdgmnprt])\1$/, "$1");
+  if (/ies$/.test(w) && w.length > 4) w = w.slice(0, -3) + "y";
+  else if (/(ss|x|ch|sh|z)es$/.test(w)) w = w.slice(0, -2);
+  else if (/s$/.test(w) && !/(ss|us|is)$/.test(w) && w.length > 3) w = w.slice(0, -1);
+  if (/ing$/.test(w) && vowel(w.slice(0, -3))) w = undouble(w.slice(0, -3));
+  else if (/ied$/.test(w) && w.length > 4) w = w.slice(0, -3) + "y";
+  else if (/[^e]ed$/.test(w) && vowel(w.slice(0, -2))) w = undouble(w.slice(0, -2));
+  if (/e$/.test(w) && w.length > 3) w = w.slice(0, -1);
+  return w;
+}
+const wordsQ9 = (t) => (String(t || "").toLowerCase().replace(/’/g, "'").match(/[a-z]+(?:[-'][a-z]+)*/g) || [])
+  .flatMap((w) => w.replace(/'s$/, "").split("-"));
+const phraseQ9 = (t) => wordsQ9(t).map(stemQ9).join(" ");
+/* Single words (filler dropped) and side-by-side pairs with no filler in them. */
+function termsQ9(text) {
+  const raw = wordsQ9(text), keep = raw.map((w) => !Q9_FILLER.has(w) && w.length > 1), st = raw.map(stemQ9);
+  const out = new Set();
+  st.forEach((w, i) => { if (keep[i]) { out.add(w); if (keep[i + 1]) out.add(w + " " + st[i + 1]); } });
+  return out;
+}
+
+/* DRAFT related words, one list per cell. Everyday words for what that cell's sentence describes. */
+const Q9_RELATED = Object.freeze({
+ Economics: { branchingPattern:["worth","rich","poor","class","afford","price"], connectionDensity:["lend","borrow","own","owner","rent","landlord"],
+  routingTopology:["banker","investor","lender","insurance","real estate","developer"], flowBehavior:["fund","grant","cash","spend","cost","invest"],
+  outputSymptom:["debt","broke","savings","inherit","foreclosure","home ownership"], defensiveReaction:["bootstraps","handout","lazy","free market","personal responsibility"],
+  memeticReplication:["welfare queen","risky","credit risk","trustworthy"], culturalEvolutionPressure:["interest rate","tax break","subsidy","bailout"],
+  networkContagionDynamics:["corporation","business","company","wall street","franchise"] },
+ Education: { branchingPattern:["kid","child","pupil","smart","honors","special education"], connectionDensity:["class size","campus","district","enroll","admission"],
+  routingTopology:["principal","superintendent","school board","professor","dean","textbook commission"], flowBehavior:["learn","teach","lesson","scholarship","tutor","knowledge"],
+  outputSymptom:["dropout","diploma","suspend","expel","reading level","test score"], defensiveReaction:["troublemaker","behavior problem","not college material","merit"],
+  memeticReplication:["at risk","model student","underachiever","slow learner"], culturalEvolutionPressure:["history class","canon","book ban","banned book","approved list"],
+  networkContagionDynamics:["textbook","library","homework","teacher training","exam"] },
+ Entertainment: { branchingPattern:["cast","role","lead","audition","star"], connectionDensity:["show","tv","video","channel","network","radio"],
+  routingTopology:["studio","producer","director","record label","agent","casting director"], flowBehavior:["audience","fame","endorsement","sponsor","award"],
+  outputSymptom:["hero","villain","sidekick","token","stereotype","blackface"], defensiveReaction:["box office","ratings","just a joke","artistic freedom"],
+  memeticReplication:["character","trope","story","cartoon","comic"], culturalEvolutionPressure:["remake","sequel","blockbuster","hit"],
+  networkContagionDynamics:["viral","fan","influencer","celebrity","game","team"] },
+ Labor: { branchingPattern:["career","position","occupation","manager","boss","captain"], connectionDensity:["interview","resume","recruit","applicant","seniority","roster"],
+  routingTopology:["supervisor","employer","foreman","human resources","staffing","coach"], flowBehavior:["promote","promotion","raise","overtime","shift","earn"],
+  outputSymptom:["glass ceiling","layoff","laid off","unemployed","underpaid","turnover"], defensiveReaction:["qualified","best person","good fit","not ready"],
+  memeticReplication:["unprofessional","attitude","work ethic","soft skills"], culturalEvolutionPressure:["workplace","office","dress code","tenure"],
+  networkContagionDynamics:["coworker","referral","mentor","apprentice","colleague"] },
+ Law: { branchingPattern:["suspect","guilty","innocent","victim","offender"], connectionDensity:["patrol","jail","parole","probation","bail"],
+  routingTopology:["prosecutor","sheriff","cop","jury","lawyer","attorney"], flowBehavior:["search","pull over","traffic stop","charge","fine","ticket"],
+  outputSymptom:["convict","conviction","sentence","felony","death penalty","lockup"], defensiveReaction:["resist","comply","followed the rules","fair trial"],
+  memeticReplication:["thug","gang","crack","super predator"], culturalEvolutionPressure:["statute","ordinance","marriage ban","jim crow","mandatory minimum"],
+  networkContagionDynamics:["precedent","ruling","case","verdict","supreme court"] },
+ Politics: { branchingPattern:["citizen","candidate","immigrant","border","outsider"], connectionDensity:["party","donor","lobbyist","campaign","district map"],
+  routingTopology:["mayor","governor","legislator","representative","official","council"], flowBehavior:["power","influence","lobby","appoint","seat"],
+  outputSymptom:["gerrymander","turnout","poll","disenfranchise","ballot"], defensiveReaction:["identity politics","class not race","divisive","woke"],
+  memeticReplication:["slogan","real american","swing voter","states rights"], culturalEvolutionPressure:["elect","reelect","incumbent","term limit"],
+  networkContagionDynamics:["speech","debate","pundit","think tank","propaganda"] },
+ Religion: { branchingPattern:["holy","sacred","sin","saint","heathen"], connectionDensity:["congregation","denomination","temple","parish","choir"],
+  routingTopology:["priest","preacher","minister","pope","bishop","imam"], flowBehavior:["bless","tithe","worship","moral","salvation"],
+  outputSymptom:["white jesus","jesus","angel","heaven","hell"], defensiveReaction:["god does not see color","pray for","forgive","one in christ"],
+  memeticReplication:["chosen people","missionary","curse of ham","civilize"], culturalEvolutionPressure:["doctrine","scripture","commandment","tradition"],
+  networkContagionDynamics:["pray","prayer","gospel","sunday school","revival"] },
+ Sex: { branchingPattern:["beautiful","pretty","ugly","attractive","handsome"], connectionDensity:["marry","wife","husband","couple","partner"],
+  routingTopology:["dating app","matchmaker","pornography","modeling agency"], flowBehavior:["love","desire","romance","attraction","date"],
+  outputSymptom:["fetish","exotic","skin tone","light skin","hair"], defensiveReaction:["preference","type","not attracted"],
+  memeticReplication:["jezebel","fast girl","good girl","hypersexual"], culturalEvolutionPressure:["interracial","birth","pregnancy","abortion","reproduction"],
+  networkContagionDynamics:["fashion","makeup","gossip","rape","harassment"] },
+ War: { branchingPattern:["enemy","ally","threat","foreign","savage"], connectionDensity:["army","navy","troop","base","pentagon"],
+  routingTopology:["general","commander","nation","empire","militia"], flowBehavior:["attack","bomb","kill","occupy","drone"],
+  outputSymptom:["casualty","collateral damage","refugee","massacre","lynch","riot"], defensiveReaction:["defend freedom","national security","terrorist","self defense"],
+  memeticReplication:["barbarian","uncivilized","liberation","patriot"], culturalEvolutionPressure:["draft","enlist","strategy","colonize","conquest"],
+  networkContagionDynamics:["klan","recruitment","battle","fight","treaty"] }
+});
+
+const Q9_INDEX = (() => {
+  const cells = [];
+  for (const area of SOVRA_9X9.areas) for (const col of SOVRA_9X9.columns) {
+    const text = SOVRA_9X9.columnGrid[area][col];
+    const terms = termsQ9(text);
+    (text.match(/'([^']{3,})'/g) || []).forEach((p) => terms.add(phraseQ9(p)));
+    const related = new Set((Q9_RELATED[area][col] || []).map(phraseQ9));
+    cells.push({ area, col, terms, related });
+  }
+  const bridge = Object.entries(WFE_SUBJECT_BRIDGE)
+    .filter(([, areas]) => areas.length < SOVRA_9X9.areas.length)   // a word that names all nine areas places nothing
+    .map(([w, areas]) => [phraseQ9(w), areas]);
+  const areaWords = {};
+  for (const area of SOVRA_9X9.areas) {
+    const g = SOVRA_9X9.columnGrid[area];
+    areaWords[area] = new Set([...(g.routingCues || []), ...(g.resources || []), area].map(phraseQ9));
+  }
+  bridge.forEach(([w, areas]) => areas.forEach((a) => areaWords[a].add(w)));
+  return Object.freeze({ cells, areaWords });
+})();
+
+/* A phrase match replaces the single words inside it, as in V2 FIX 3. */
+function hitsQ9(set, terms, padded) {
+  const m = [...set].filter((t) => t && (t.includes(" ") ? padded.includes(" " + t + " ") : terms.has(t)));
+  const inside = new Set(m.filter((t) => t.includes(" ")).flatMap((t) => t.split(" ")));
+  return m.filter((t) => t.includes(" ") || !inside.has(t));
+}
+
+function placeQuestion9x9(question, opt = {}) {
+  const terms = termsQ9(question), padded = " " + phraseQ9(question) + " ", useRelated = opt.related !== false;
+  const area = {}, method = {}, cols = {}, words = {};
+  for (const a of SOVRA_9X9.areas) { area[a] = 0; cols[a] = {}; words[a] = []; }
+  for (const c of SOVRA_9X9.columns) method[c] = 0;
+  for (const cell of Q9_INDEX.cells) {
+    const set = useRelated ? new Set([...cell.terms, ...cell.related]) : cell.terms;
+    const hit = hitsQ9(set, terms, padded);
+    if (!hit.length) continue;
+    const w = hit.length * COL_WEIGHTS_V2[cell.col];
+    area[cell.area] += w; method[cell.col] += w; cols[cell.area][cell.col] = hit;
+  }
+  if (useRelated) for (const a of SOVRA_9X9.areas) {
+    words[a] = hitsQ9(Q9_INDEX.areaWords[a], terms, padded);
+    area[a] += words[a].length * 3;                              // names the area outright: same weight as the heaviest column
+  }
+  const rank = (o) => Object.entries(o).filter((e) => e[1] > 0).sort((x, y) => y[1] - x[1]);
+  const lead = (r) => r.filter((e) => e[1] === r[0][1]).map((e) => e[0]);
+  const ra = rank(area), rm = rank(method);
+  return Object.freeze({ question, areas: lead(ra), methods: lead(rm),
+    ranked: ra.map(([domain, score]) => ({ domain, score, colHits: cols[domain], areaWords: words[domain] })) });
+}
+
+/* Branches for a question: same rule as V2 (at least two shared terms), with whole words and stems. */
+function branchQuestion9x9(primaryArea, question) {
+  const terms = termsQ9(question);
+  return Object.entries(SOVRA_9X9.crossDomainMatrix[primaryArea] || {})
+    .filter(([dst]) => dst !== primaryArea)
+    .map(([destination, description]) => ({ destination, description, sharedTerms: [...termsQ9(description)].filter((t) => terms.has(t)) }))
+    .filter((x) => x.sharedTerms.filter((t) => !t.includes(" ")).length >= 2)
+    .sort((a, b) => b.sharedTerms.length - a.sharedTerms.length);
+}
+
+/* ============================================================
+   MINILM BACKUP + SET-ASIDE — TEST COPY, 27 DEC 2026 (not live)
+   Word match leads. MiniLM only fills in where words do not settle it.
+     placeWithBackup  : words name exactly one area -> words. Otherwise the
+                        area MiniLM reads as closest in meaning.
+     markContext      : a result with a race/racism word is measured. Without
+                        one, MiniLM compares it with the 81 cells; below the
+                        cut-off its full page is read. A race/racism word there
+                        keeps it. A page read with none is set aside. A page that
+                        cannot be read is "Unchecked". Both lists stay on the
+                        page, listed and readable, and are not measured.
+   No text is ever changed. If the model does not answer, nothing is set
+   aside and the page says so.
+   ============================================================ */
+const CONTEXT_WORDS = Object.freeze(["racism", "racist", "racists", "racial", "racially", "racialized", "interracial", "white supremacy", "white supremacist", "white supremacists", "whiteness", "nonwhite", "non-white", "people of color", "black people", "black americans", "black women", "black men", "black workers", "black students", "black families", "african american", "african americans", "segregation", "segregated", "desegregation", "jim crow", "ku klux klan", "klan", "lynching", "lynched", "slavery", "enslaved", "slave trade", "apartheid", "redlining", "redlined", "discrimination", "discriminatory", "prejudice", "colonialism", "colonized", "hispanic", "latino", "latina", "asian american", "asian americans", "native american", "native americans", "indigenous", "affirmative action", "civil rights", "reparations", "ethnicity", "ethnic", "racial profiling", "anti-black", "xenophobia", "antisemitism", "minorities", "stereotypes", "critical race", "race relations", "race and", "race-based", "welsing"]);   // DRAFT, not ruled on by Samuel
+const CONTEXT_RE = new RegExp("(?<![a-z])(" + [...CONTEXT_WORDS].sort((a, b) => b.length - a.length)
+  .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![a-z])", "i");
+const CONTEXT_CUT = 0.134;   // set 27 DEC 2026: kept all 10 relevant practice pages
+
+/* AI gate (28 DEC 2026). Read once per search, like the run log. The only call to the model is below. */
+const aiGateOn = () => window.__sovraRun ? !!window.__sovraRun.gates.aiModel : SOVRA_GATES.aiModel();
+
+async function askMeaning(payload) {
+  if (!aiGateOn()) return null;
+  if (window.__sovraRun) window.__sovraRun.aiCalls++;
+  try {
+    const res = await fetch("/api/meaning", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+    return res.ok ? await res.json() : null;
+  } catch (_) { return null; }
+}
+
+async function placeWithBackup(question) {
+  const words = placeQuestion9x9(question);
+  if (words.areas.length === 1) return { ...words, foundBy: "words" };
+  const m = await askMeaning({ question });
+  if (!m || !m.ranked) return { ...words, foundBy: words.areas.length ? "words (tied)" : "none" };
+  const why = words.areas.length ? "AI (words tied: " + words.areas.join(", ") + ")" : "AI (no words matched)";
+  return { ...words, areas: [m.ranked[0].domain], foundBy: why,
+    ranked: m.ranked.map((x) => ({ domain: x.domain, score: x.score, colHits: {}, areaWords: [] })) };
+}
+
+/* Read the page before setting a result aside. Reads run side by side, each
+   bounded by the fetcher's own 8-second limit, and each page is read once. */
+const PAGE_MIN_WORDS = 100;   // less text than this counts as unreadable (login walls, video pages)
+const PAGE_READS = new Map();
+function readPageForContext(link) {
+  if (!PAGE_READS.has(link)) PAGE_READS.set(link, (async () => {
+    let page = null;
+    try { page = await window.Sovra.PublicTextFetcher.fetch(link); } catch (_) {}
+    const text = page && page.ok ? page.fullText || "" : "";
+    const words = text.split(/\s+/).filter(Boolean).length;
+    const hit = text.match(CONTEXT_RE);
+    if (hit) return { keep: true, by: "page", word: hit[0], words, around: text.slice(Math.max(0, hit.index - 90), hit.index + 110) };
+    if (words < PAGE_MIN_WORDS) {
+      PAGE_READS.delete(link);   // may be readable next time
+      return { keep: false, unchecked: true, by: "page unreadable", words, why: page && page.ok ? "too little text" : (page && page.error) || "FETCH_FAILED" };
+    }
+    return { keep: false, by: "page", words };
+  })());
+  return PAGE_READS.get(link);
+}
+
+async function markContext(list) {
+  if (!aiGateOn()) return list.map(() => ({ keep: true, by: "AI off" }));
+  const marks = list.map((r) => {
+    const hit = `${r.title || ""} ${r.snippet || ""}`.match(CONTEXT_RE);
+    return hit ? { keep: true, by: "word", word: hit[0] } : null;
+  });
+  const open = marks.map((m, i) => (m ? -1 : i)).filter((i) => i >= 0);
+  if (open.length) {
+    const m = await askMeaning({ texts: open.map((i) => `${list[i].title || ""}. ${list[i].snippet || ""}`) });
+    open.forEach((i, k) => {
+      const score = m && m.scores ? m.scores[k] : null;
+      marks[i] = score === null ? { keep: true, by: "not checked", score } : { keep: score >= CONTEXT_CUT, by: "meaning", score };
+    });
+    await Promise.all(marks.map(async (m, i) => {
+      if (!m.keep) marks[i] = { score: m.score, ...(await readPageForContext(list[i].link)) };
+    }));
+  }
+  return marks;
+}
+
 /* ── BRIDGE SCORER ─────────────────────────────────────────── */
 function bridgeScore(query) {
   const q = query.toLowerCase();
@@ -6788,7 +7041,8 @@ console.log("GATE SNAPSHOT", {
   drift: SOVRA_GATES.driftCore(),
   welsing: SOVRA_GATES.welsingFuller(),
   raw: SOVRA_GATES.rawData(),
-  speaks: SOVRA_GATES.sovraSpeaks()
+  speaks: SOVRA_GATES.sovraSpeaks(),
+  ai: SOVRA_GATES.aiModel()
 });
 
 /* ============================================================
@@ -6807,7 +7061,8 @@ function toggleSemanticIndicators() {
     { id: "driftCore",      label: "Drift"    },
     { id: "zeroSum",        label: "Zero-Sum" },
     { id: "welsingFuller",  label: "W-F"      },
-    { id: "sovraSpeaks",    label: "Speaks"   }
+    { id: "sovraSpeaks",    label: "Speaks"   },
+    { id: "aiModel",        label: "AI"       }
   ];
 
   indicator.innerHTML = gateMap.map(g => {
@@ -7347,7 +7602,8 @@ function renderRawPanel() {
   const gatesOn = Object.entries({
     "W-F": run.gates.welsingFuller, "Collapse / Contra": run.gates.contraCollapse,
     "Drift Core": run.gates.driftCore, "Zero-Sum": run.gates.zeroSum,
-    "Raw Data": run.gates.rawData, "Sovra Speaks": run.gates.sovraSpeaks
+    "Raw Data": run.gates.rawData, "Sovra Speaks": run.gates.sovraSpeaks,
+    "AI (2 programs)": run.gates.aiModel
   }).filter(([, v]) => v).map(([k]) => k);
 
   const modules = ["Search (Google, via search service)"];
@@ -7359,6 +7615,9 @@ function renderRawPanel() {
   if (run.gates.driftCore) modules.push("Drift timeline · Lambda speciation lens");
   if (run.gates.zeroSum) modules.push("Zero-Sum display (from fetched text)");
   if (run.gates.sovraSpeaks) modules.push("Sovra Speaks (rule table" + (window.__sovraSpeaksLast ? ", rule " + esc(window.__sovraSpeaksLast.rule) : "") + ")");
+
+  if (run.comparator) modules.push(`Comparator: ${run.comparator.read} read, ${run.comparator.unread} unreadable, ${run.comparator.passes} pass${run.comparator.passes === 1 ? "" : "es"}${run.comparator.answered ? "" : " · no answer, word score kept"}${run.wordScores ? ` · words alone: contradiction ${run.wordScores.contradiction}, collapse ${run.wordScores.collapse}` : ""}` + run.comparator.held.map((p) => `<br>· ${esc(p.kind)} (${p.feeds || "not scored"}, ${p.close.toFixed(2)}): “${esc(p.said.slice(0, 220))}” | “${esc(p.set.slice(0, 220))}”`).join(""));
+  modules.push(run.aiCalls ? `AI (2 programs): asked ${run.aiCalls} time${run.aiCalls === 1 ? "" : "s"}` : "AI: not used");
 
   const callRows = run.calls.map((c, i) =>
     row(`#${i + 1} ${c.kind}`, `${esc(c.status)} · ${ms(c.ms)}`)).join("");
@@ -7413,6 +7672,8 @@ function renderRawPanel() {
     <h5>What was removed</h5>
     <table>
       ${row("Google returned / kept", srv ? `${srv.returnedByGoogle} / ${srv.kept}` : "–")}
+      ${row("set aside", run.setAside ? `${run.setAside.dropped} of ${run.setAside.total} (not measured, listed on the page)` : "not run")}
+      ${row("unchecked", run.setAside ? `${run.setAside.unchecked} of ${run.setAside.total} (page could not be read, not measured, listed on the page)` : "not run")}
       ${row("excluded hosts", esc((run.excluded || []).join(", ") || "none"))}
       ${row("text fetcher", ptf)}
     </table>
@@ -7444,8 +7705,10 @@ window.searchSovra = async function () {
       gates: {
         welsingFuller: SOVRA_GATES.welsingFuller(), contraCollapse: SOVRA_GATES.contraCollapse(),
         driftCore: SOVRA_GATES.driftCore(), zeroSum: SOVRA_GATES.zeroSum(),
-        rawData: SOVRA_GATES.rawData(), sovraSpeaks: !!document.getElementById("sovraSpeaks")?.checked
+        rawData: SOVRA_GATES.rawData(), sovraSpeaks: !!document.getElementById("sovraSpeaks")?.checked,
+        aiModel: SOVRA_GATES.aiModel()
       },
+      aiCalls: 0,
       wfe: null, server: null, excluded: [], resultCount: null, ptf: null,
       responseMs: null, firstPaintMs: null
     };
@@ -7687,7 +7950,49 @@ if (!list.length) {
   return;
 }
 
-const narrativeText = list
+// Set-aside check. Runs the same way whichever measuring gate is on; with no
+// measuring gate on, the page is left as it was.
+const measuring = SOVRA_GATES.welsingFuller() || SOVRA_GATES.contraCollapse() || SOVRA_GATES.zeroSum()
+  || SOVRA_GATES.driftCore() || SOVRA_GATES.sovraSpeaks();
+const contextStart = performance.now();
+const contextMarks = measuring ? await markContext(list) : list.map(() => ({ keep: true, by: "not run" }));
+const isMeasured = (i) => contextMarks[i].keep;
+const measured = list.filter((_, i) => isMeasured(i));
+const aiChecked = measuring && aiGateOn();
+if (aiGateOn() && !measuring) {
+  const n = document.createElement("div");
+  n.className = "wfe-swaps"; n.id = "ai-alone-note";
+  n.innerHTML = `<div class="wfe-line">AI is on, but no gate that uses it is on. Turn on Collapse / Contra for the Comparator.</div>`;
+  results.appendChild(n);
+}
+__run.setAside = !aiChecked ? null : {
+  total: list.length, dropped: contextMarks.filter((m) => !m.keep && !m.unchecked).length,
+  unchecked: contextMarks.filter((m) => m.unchecked).length,
+  noAnswer: contextMarks.filter((m) => m.by === "not checked").length,
+  savedByPage: contextMarks.filter((m) => m.by === "page" && m.keep).length,
+  ms: Math.round(performance.now() - contextStart),
+  results: list.map((r, i) => ({ title: r.title, snippet: r.snippet, link: r.link, ...contextMarks[i] }))
+};
+let setAsideBox = null, uncheckedBox = null;
+if (aiChecked) {
+  const s = __run.setAside, note = document.createElement("div");
+  note.className = "wfe-swaps";
+  note.id = "set-aside-note";
+  note.innerHTML = `<div class="wfe-line">${contextMarks.some((m) => m.by !== "word") ? "AI-assisted check." : "AI not needed here: every result already names race or racism."} Set aside: ${s.dropped} of ${s.total} results.${s.dropped ? " No race or racism context found in their title, excerpt or full page, so no gate measures them. They are listed at the end." : ""}${s.savedByPage ? ` Kept after reading the full page: ${s.savedByPage}.` : ""}${s.unchecked ? ` Unchecked: ${s.unchecked}. Nothing in the title or excerpt shows race or racism context, and the full page could not be read, so ${s.unchecked === 1 ? "it is" : "they are"} listed at the end and not measured.` : ""}${s.noAnswer ? ` The meaning check did not answer for ${s.noAnswer}, so ${s.noAnswer === 1 ? "it was" : "they were"} kept.` : ""}</div>`;
+  results.appendChild(note);
+  if (s.unchecked) {
+    uncheckedBox = document.createElement("details");
+    uncheckedBox.id = "unchecked-box";
+    uncheckedBox.innerHTML = `<summary>Unchecked (${s.unchecked}): page could not be read, not measured, open to check</summary>`;
+  }
+  if (s.dropped) {
+    setAsideBox = document.createElement("details");
+    setAsideBox.id = "set-aside-box";
+    setAsideBox.innerHTML = `<summary>Set aside (${s.dropped}): not measured, open to check</summary>`;
+  }
+}
+
+const narrativeText = measured
   .map(r => `${r.title || ""} ${r.snippet || ""} ${r.full_text || ""}`)
   .join("\n");
 
@@ -7709,7 +8014,11 @@ const diagnostics = {
 // frozen Topology9x9 export, which carries only V1's `ref` and `bind`.
 // bindTo9x9V2 is a top-level function — call it directly.
 // Self-gated at its first statement: returns null silently when W-F is off.
+const placedQuestion = SOVRA_GATES.welsingFuller() ? await placeWithBackup(__run.queryTyped) : null;
+__run.placement = placedQuestion ? { areas: placedQuestion.areas, foundBy: placedQuestion.foundBy } : null;
 bindTo9x9V2({
+  placedQuestion,
+  question: __run.queryTyped,   // the question as typed, before the W-F rephrase
   text:    narrativeText,
   zse:     diagnostics.zse,
   cdlm:    traverseCDLM9x9(narrativeText),
@@ -7717,11 +8026,38 @@ bindTo9x9V2({
   gates:   diagnostics.enginesFired
 });
 
-const scores = synthesizeCDLMScores(diagnostics);
+// Comparator: on with the AI switch, reports only through Collapse / Contra.
+// It works after the results are drawn; the score shows "…" until it answers.
+let scores = synthesizeCDLMScores(diagnostics);
 emitCDLMScores(scores);
+const comparatorOn = aiGateOn() && SOVRA_GATES.contraCollapse() && measured.length > 0;
+const comparatorSpot = document.createElement("div");
+if (comparatorOn) results.appendChild(comparatorSpot);
+const showScores = (s) => {
+  emitCDLMScores(s);
+  emitCenterPanel();
+  const strip = document.querySelector(".card-score-strip");
+  if (strip) [[1, `${s.collapse}/10`], [3, `${s.contradiction}/10`], [5, `${s.zeroSum}/3`]].forEach(([k, v]) => {
+    const el = strip.querySelector(`.card-score-item:nth-child(${k}) .card-score-val`);
+    if (el) el.textContent = v;
+  });
+};
+const comparing = comparatorOn ? comparatorForSearch(measured, __run).catch(() => null).then((r) => {
+  if (__run !== window.__sovraRun) return null;
+  if (r) {
+    __run.wordScores = scores;   // what the words alone scored, for the raw log
+    diagnostics.comparator = r;
+    scores = synthesizeCDLMScores(diagnostics);
+    const line = comparatorLine(r);
+    if (line) { comparatorSpot.className = "wfe-swaps"; comparatorSpot.id = "comparator-line"; comparatorSpot.innerHTML = line; }
+  }
+  showScores(scores);
+  renderRawPanel();
+  return r;
+}) : Promise.resolve(null);
 
 // Emit combined payload for center panel (Quad Core Field Summary)
-(function emitCenterPanel() {
+function emitCenterPanel() {
   const tokens = narrativeText.trim().split(/\s+/).filter(Boolean);
   const lines = narrativeText.split('\n');
   const nonEmpty = lines.filter(l => l.trim().length > 0);
@@ -7747,7 +8083,9 @@ emitCDLMScores(scores);
       }
     }
   }));
-})();
+}
+emitCenterPanel();
+if (comparatorOn) ["score-collapse", "score-contradiction"].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = "…"; });
 
 // Sovra Speaks picks its line from the scores Collapse / Contra shows when it
 // is on, whether or not that gate is on. Same search, same line. Only the
@@ -7789,7 +8127,7 @@ toggleSemanticIndicators();
 
      // FIX 1: VDU block only renders when Contra/Collapse gate is active
 if (SOVRA_GATES.contraCollapse()) {
-  const vduBlock = VDU.run(list, {
+  const vduBlock = VDU.run(measured, {
     cdlm: scores?.cdlm,
     contra: scores?.isContradictionArtifact === true
   });
@@ -7798,18 +8136,20 @@ if (SOVRA_GATES.contraCollapse()) {
 
 list.forEach((r, i) => {
   // --- CDLM traversal (non-force, per-object) ---
-  const traversal = emitTraversalEvent(r, data.query_token || "pass-0");
+  if (isMeasured(i)) {
+    const traversal = emitTraversalEvent(r, data.query_token || "pass-0");
 
-  // Forward + lateral observation (read-only)
-  const gridObservations = traverseCDLM(traversal.text, "public_runtime");
-  accumulateGridObservations(gridObservations, traversal.passId);
+    // Forward + lateral observation (read-only)
+    const gridObservations = traverseCDLM(traversal.text, "public_runtime");
+    accumulateGridObservations(gridObservations, traversal.passId);
 
-  // One-way telemetry (optional, NFIE-safe)
-  SovraSyncTrigger.send({
-    kind: "CDLM_TRAVERSAL",
-    traversal,
-    grid: gridObservations
-  });
+    // One-way telemetry (optional, NFIE-safe)
+    SovraSyncTrigger.send({
+      kind: "CDLM_TRAVERSAL",
+      traversal,
+      grid: gridObservations
+    });
+  }
 
   const card = document.createElement("article");
   card.className = "sovra-card";
@@ -7856,7 +8196,7 @@ list.forEach((r, i) => {
 
       <pre class="raw-excerpt" tabindex="0">${escapeHtml(excerptText)}</pre>
 
-    ${i === 0 && SOVRA_GATES.contraCollapse() ? `
+    ${r === measured[0] && SOVRA_GATES.contraCollapse() ? `
     <div class="card-score-strip">
       <span class="card-score-item">
         <span class="card-score-label">Collapse</span>
@@ -7902,15 +8242,17 @@ list.forEach((r, i) => {
     </div>
   `;
 
-  results.appendChild(card);
+  (isMeasured(i) ? results : contextMarks[i].unchecked ? uncheckedBox : setAsideBox).appendChild(card);
 });
+if (uncheckedBox) results.appendChild(uncheckedBox);
+if (setAsideBox) results.appendChild(setAsideBox);
 
 // FIX 2: Removed provPanel.prepend(vduBlock) — caused vduBlock to render twice
 // vduBlock is now appended once above, inside the contraCollapse gate check
 
 // Optional comparator (descriptive)
-if (list.length >= 2) {
-  const comparison = compareNarratives(list[0], list[1]);
+if (measured.length >= 2) {
+  const comparison = compareNarratives(measured[0], measured[1]);
   SovraSyncTrigger.send({ kind: "COMPARISON", query, comparison });
 }
 
@@ -7955,7 +8297,7 @@ Sovra.drift.logVector([list.length, Number(list[0]?.confidence || 0)], {
   try {
     for (let i = 0; i < list.length && attempts.filter(a => a.status !== "skipped").length < PTF_MAX_ATTEMPTS; i++) {
       const candidate = list[i];
-      if (!candidate?.link) continue;
+      if (!candidate?.link || !isMeasured(i)) continue;
       const host = hostOf(candidate.link);
 
       if (PTF_SKIP_HOSTS.some(h => host.includes(h))) {
@@ -8030,7 +8372,11 @@ Sovra.drift.logVector([list.length, Number(list[0]?.confidence || 0)], {
     const ptfCDLM = window.Sovra.AnalysisSuite.CDLM(ptfText);
 
     // --- Module 4: Synthesize scores (raw, not yet reinforced) ---
+    const compared = await comparing;
+    if (__run !== window.__sovraRun) return;
     const ptfScores = synthesizeCDLMScores({
+      // Pages were already compared, so this page's single words add nothing to Contradiction.
+      comparator: compared ? { count: 0, collapseCount: 0 } : undefined,
       zse: ptfZSE,
       trifold: ptfTrifold,
       enginesFired: diagnostics.enginesFired,
@@ -8415,6 +8761,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // A search that failed measured nothing, so no rule applies.
     if (window.__sovraRun?.failed) {
       card.textContent = "No line: the search did not finish.";
+      return;
+    }
+    if (window.__sovraRun?.setAside && window.__sovraRun.setAside.total > 0
+        && window.__sovraRun.setAside.dropped + window.__sovraRun.setAside.unchecked === window.__sovraRun.setAside.total) {
+      card.textContent = "No line: no result was measured.";
       return;
     }
     const x = readSignals();
