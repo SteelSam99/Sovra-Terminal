@@ -5217,7 +5217,7 @@ function renderWFE9x9Panel(payload) {
     </div>`;
   }).join("");
  
-  // Domain ranking rows
+  // Area transitions rows
   const rankRows = rankedDomains.map((d,i) =>
     `<div class="wfe-rank-row ${i===0?"wfe-rank-primary":""}">
       <span class="wfe-rank-pos">${i+1}</span>
@@ -5226,7 +5226,7 @@ function renderWFE9x9Panel(payload) {
     </div>`
   ).join("");
  
-  // Cross-domain rows
+  // Branching pattern rows
   const crossRows = activated.map(a =>
     `<div class="wfe-cross-row">
       <span class="wfe-cross-arrow">→</span>
@@ -5247,11 +5247,11 @@ function renderWFE9x9Panel(payload) {
       <div class="wfe-side wfe-side-rows">
         <div class="wfe-side-title">Rows · Areas</div>
         <div class="wfe-section">
-          <div class="wfe-section-label">DOMAIN RANKING</div>
+          <div class="wfe-section-label">AREA TRANSITIONS</div>
           ${rankRows}
         </div>
         ${crossRows ? `<div class="wfe-section">
-          <div class="wfe-section-label">CROSS-DOMAIN ACTIVATION (Object B)</div>
+          <div class="wfe-section-label">BRANCHING PATTERN (Object B)</div>
           ${crossRows}
         </div>` : ""}
       </div>
@@ -7714,6 +7714,7 @@ window.searchSovra = async function () {
     };
     const __run = window.__sovraRun;
     layoutDiagnosticBar();
+    clearDriftPanels();
     let wfeMeta = null;
     if (SOVRA_GATES.welsingFuller()) {
       const rewritten = applyWFEQueryRewrite(query);
@@ -7840,8 +7841,11 @@ if (SOVRA_GATES.driftCore() && window.Sovra?.DriftScanner?.create) {
       anchorTerms: wfeAnchorTerms
     });
 
-    renderDriftTimeline(driftPayload);
-    try { runLambdaLens(driftPayload); } catch (_) { /* lens fail is silent */ }
+    // A newer search may have started while this scan was running.
+    if (__run === window.__sovraRun) {
+      renderDriftTimeline(driftPayload);
+      try { runLambdaLens(driftPayload); } catch (_) { /* lens fail is silent */ }
+    }
   } catch (_) {
     // Silent fail — public runtime must not surface scanner errors
   }
@@ -7850,6 +7854,18 @@ if (SOVRA_GATES.driftCore() && window.Sovra?.DriftScanner?.create) {
 // Render Zero-Sum block once per query
 // Zero-Sum block is rendered by the primary-source pipeline (PTF) from the
 // fetched text of the returned result — see runPTFPipeline().
+
+// Each search starts with no Drift Core panels, so nothing from an earlier
+// search stays on screen. The lens, timeline and Lambda row draw themselves again.
+function clearDriftPanels() {
+  document.getElementById("drift-timeline-panel")?.classList.add("hidden");
+  document.getElementById("sds-drift-lens-block")?.remove();
+  document.getElementById("lambda-lens-row")?.remove();
+  for (const id of ["drift-era-row", "drift-shift-row", "drift-query-echo"]) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = "";
+  }
+}
 
 function renderDriftTimeline(payload) {
   if (!payload || !payload.ok || payload.kind !== "DRIFT_TIMELINE") return;
@@ -8460,8 +8476,9 @@ Sovra.drift.logVector([list.length, Number(list[0]?.confidence || 0)], {
     }
 
     // Inject PTF summation into first card's provenance panel
-    // Summation goes on the card of the source that was actually scanned
-    const firstProvPanel = document.getElementById(`prov-${ptfIndex + 1}`);
+    // Always the first card (the one with the score strip), as in the October build.
+    // The header names the page that was scanned when it is a different result.
+    const firstProvPanel = document.getElementById(`prov-${list.indexOf(measured[0]) + 1}`);
     if (firstProvPanel) {
       const ptfSummary = document.createElement("div");
       ptfSummary.className = "ptf-summation";
@@ -8479,7 +8496,7 @@ Sovra.drift.logVector([list.length, Number(list[0]?.confidence || 0)], {
       const signalText = signals.join(" · ");
 
       ptfSummary.innerHTML = `
-        <div class="ptf-summ-header">&#10214;PTF&#10215; PRIMARY SOURCE SCAN · ${fetched.host}</div>
+        <div class="ptf-summ-header">&#10214;PTF&#10215; PRIMARY SOURCE SCAN · ${fetched.host} · result #${ptfIndex + 1}</div>
         <div class="ptf-summ-row">
           <span class="ptf-summ-label">Words Scanned</span>
           <span class="ptf-summ-value">${fetched.wordCount}</span>
